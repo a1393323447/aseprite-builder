@@ -90,7 +90,29 @@ jobs:
         shell: pwsh
         run: |
           Set-Content -Path aseprite.ini -Value '# This file is here so Aseprite behaves as a portable program'
-          Compress-Archive -Path aseprite.exe, data, aseprite.ini -DestinationPath "Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip"
+
+          $dirs = @(
+            "C:\Program Files\OpenSSL",
+            "C:\Program Files\OpenSSL-Win64",
+            "C:\Program Files\Git\mingw64\bin",
+            "C:\Program Files\Git\ucrt64\bin",
+            "C:\Strawberry\c\bin",
+            "C:\Windows\System32"
+          ) | Where-Object { Test-Path $_ }
+
+          $files = @("aseprite.exe", "data", "aseprite.ini")
+          foreach ($name in @("libcrypto-3-x64.dll", "libssl-3-x64.dll")) {
+            $found = Get-ChildItem -Path $dirs -Recurse -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) {
+              Write-Host "Found $name at $($found.FullName)"
+              Copy-Item $found.FullName .
+              $files += $name
+            } else {
+              Write-Host "Not found: $name"
+            }
+          }
+
+          Compress-Archive -Path $files -DestinationPath "Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip" -Force
       - name: Upload release
         uses: svenstaro/upload-release-action@v2
         with:
@@ -98,3 +120,4 @@ jobs:
           file: aseprite/build/bin/Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip
           asset_name: Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip
           tag: ${{ needs.create-release.outputs.release-tag }}
+          overwrite: true
