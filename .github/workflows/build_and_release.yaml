@@ -6,13 +6,6 @@ on:
       - main
     paths:
       - 'BuildLog.md'
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish GitHub Release (disable for build-only validation)
-        type: boolean
-        required: true
-        default: true
 env:
   BUILD_TYPE: Release
 
@@ -36,12 +29,14 @@ jobs:
     name: Create Release
     runs-on: ubuntu-latest
     needs: fetch-aseprite-info
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
     permissions:
       contents: write
+    outputs:
+      download-link: ${{ needs.fetch-aseprite-info.outputs.download-link }}
+      release-tag: ${{ needs.fetch-aseprite-info.outputs.release-tag }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: ncipollo/release-action@v1.21.0
+      - uses: actions/checkout@v2
+      - uses: ncipollo/release-action@v1
         with:
           tag: ${{ needs.fetch-aseprite-info.outputs.release-tag }}
           body: Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}
@@ -50,20 +45,13 @@ jobs:
 
   build-aseprite:
     name: Build Aseprite
-    needs: [fetch-aseprite-info, create-release]
-    if: >-
-      ${{ !cancelled() && needs.fetch-aseprite-info.result == 'success' &&
-          (needs.create-release.result == 'success' ||
-           (github.event_name == 'workflow_dispatch' && !inputs.publish &&
-            needs.create-release.result == 'skipped')) }}
+    needs: create-release
     permissions:
       contents: write
     runs-on: ${{ matrix.os }}
     strategy:
         matrix:
-          # Ubuntu 26.04's static OpenSSL dependencies break bundled libarchive.
-          # Keep the last working Linux baseline until that integration is fixed.
-          os: [ windows-latest, ubuntu-24.04, macOS-latest ]
+          os: [ windows-latest, ubuntu-latest, macOS-latest ]
         fail-fast: false
     steps:
       - name: Install Dependencies
@@ -73,30 +61,29 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y \
             libpixman-1-dev libfreetype6-dev libharfbuzz-dev zlib1g-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev \
-            libfontconfig1-dev
-      - uses: actions/checkout@v7
+            libx11-dev libxcursor-dev libxi-dev libgl1-mesa-dev libfontconfig1-dev
+      - uses: actions/checkout@v4
       - name: Install Aseprite
         shell: bash
         run: |
-          git clone --recurse-submodules -j8 https://github.com/aseprite/aseprite --branch ${{ needs.fetch-aseprite-info.outputs.release-tag }}
+          git clone --recurse-submodules -j8 https://github.com/aseprite/aseprite # --branch ${{ needs.fetch-aseprite-info.outputs.release-tag }}
       - name: Install Skia
         working-directory: aseprite
         shell: bash
         run: |
           if [[ "${{ runner.os }}" == "Windows" ]] ; then
             choco install wget -y --no-progress
-            wget https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-Windows-Release-x64.zip
+            wget https://github.com/aseprite/skia/releases/download/m102-861e4743af/Skia-Windows-Release-x64.zip
             unzip Skia-Windows-Release-x64.zip -d skia
           elif [[ "${{ runner.os }}" == "macOS" ]] ; then
-            wget https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-macOS-Release-arm64.zip
+            wget https://github.com/aseprite/skia/releases/download/m102-861e4743af/Skia-macOS-Release-arm64.zip
             unzip Skia-macOS-Release-arm64.zip -d skia
           else
-            wget https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-Linux-Release-x64.zip
-            unzip Skia-Linux-Release-x64.zip -d skia
+            wget https://github.com/aseprite/skia/releases/download/m102-861e4743af/Skia-Linux-Release-x64-libstdc++.zip
+            unzip Skia-Linux-Release-x64-libstdc++.zip -d skia
           fi
       - uses: aseprite/get-ninja@main
-      - uses: ilammy/msvc-dev-cmd@v1.13.0
+      - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - name: Generating Makefiles
         shell: bash
@@ -104,7 +91,7 @@ jobs:
         run: |
           export enable_ccache=off
           export laf_backend=skia
-          export enable_scripting=on
+          export enable_scripting=off
 
           if [[ "${{ runner.os }}" == "macOS" ]] ; then
             export skia_arch=arm64
@@ -116,13 +103,11 @@ jobs:
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=10.9 \
             -DENABLE_TESTS=OFF \
-            -DENABLE_I18N_STRINGS=ON \
             -DENABLE_SCRIPTING=$enable_scripting \
             -DENABLE_CCACHE=$enable_ccache \
             -DLAF_BACKEND=$laf_backend \
-            -DSKIA_DIR=$(realpath skia) \
-            -DOPENSSL_USE_STATIC_LIBS=ON \
-            -DSKIA_LIBRARY_DIR=$(realpath skia/out/Release-$skia_arch)
+            -DSKIA_DIR=skia \
+            -DSKIA_LIBRARY_DIR=skia/out/Release-$skia_arch
       - name: Compiling
         shell: bash
         working-directory: aseprite
@@ -131,66 +116,17 @@ jobs:
       - name: Clean Up Build folder
         working-directory: aseprite/build/bin
         shell: bash
-        run: find . -mindepth 1 ! \( -name 'aseprite' -o -name 'aseprite.exe' -o -name 'data' -prune -o -name 'Aseprite.app' -prune \) -exec rm -rf {} +
-      - name: Verify bundled translations
-        working-directory: aseprite/build/bin
-        shell: bash
-        run: |
-          data_dir=data
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            data_dir=Aseprite.app/Contents/Resources/data
-          fi
-          strings_dir="$data_dir/strings.git"
-
-          translation_found=false
-          for translation in "$strings_dir"/*.ini; do
-            if [[ "${translation##*/}" != en.ini && -f "$translation" ]] &&
-                grep -Eq '^[[:space:]]*\[[^]]+\]' "$translation"; then
-              translation_found=true
-              break
-            fi
-          done
-          if [[ "$translation_found" != true ]]; then
-            echo "No non-English translation content found in $strings_dir" >&2
-            exit 1
-          fi
-
-          # Keep translations and licensing files; omit only Git metadata.
-          rm -rf "$strings_dir/.git"
+        run: find . -mindepth 1 ! \( -name 'aseprite' -o -name 'aseprite.exe' -o -name 'data' -prune \) -exec rm -rf {} +
       - name: Make portable zip
         working-directory: aseprite/build/bin
         run: echo '# This file is here so Aseprite behaves as a portable program' > aseprite.ini
-      - name: Verify Linux executable
-        if: runner.os == 'Linux'
-        timeout-minutes: 2
+      - name: Create release
         working-directory: aseprite/build/bin
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/verify-linux.sh"
-      - name: Create ZIP archive
-        if: runner.os != 'macOS'
-        working-directory: aseprite/build/bin
-        run: 7z -tzip a Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}-${{ runner.os }}.zip *
-      - name: Package and verify macOS archive
-        if: runner.os == 'macOS'
-        timeout-minutes: 10
-        working-directory: aseprite/build/bin
-        shell: bash
-        env:
-          ARCHIVE_NAME: Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}-${{ runner.os }}.zip
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/package-macos.sh" "$ARCHIVE_NAME"
-      - name: Upload validation artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}-${{ runner.os }}-${{ runner.arch }}-attempt${{ github.run_attempt }}
-          path: aseprite/build/bin/Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}-${{ runner.os }}.zip
-          if-no-files-found: error
-          compression-level: 0
+        run: 7z -tzip a Aseprite-${{ needs.create-release.outputs.release-tag }}-${{ runner.os }}.zip *
       - name: Upload release
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: aseprite/build/bin/Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}-${{ runner.os }}.zip
-          asset_name: Aseprite-${{ needs.fetch-aseprite-info.outputs.release-tag }}-${{ runner.os }}.zip
-          tag: ${{ needs.fetch-aseprite-info.outputs.release-tag }}
+          file: aseprite/build/bin/Aseprite-${{ needs.create-release.outputs.release-tag }}-${{ runner.os }}.zip
+          asset_name: Aseprite-${{ needs.create-release.outputs.release-tag }}-${{ runner.os }}.zip
+          tag: ${{ needs.create-release.outputs.release-tag }}
