@@ -70,6 +70,7 @@ jobs:
         shell: bash
         working-directory: aseprite
         run: |
+          SKIA="$(pwd)/skia"
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
@@ -77,8 +78,8 @@ jobs:
             -DENABLE_SCRIPTING=OFF \
             -DENABLE_CCACHE=OFF \
             -DLAF_BACKEND=skia \
-            -DSKIA_DIR=skia \
-            -DSKIA_LIBRARY_DIR=skia/out/Release-x64
+            -DSKIA_DIR="$SKIA" \
+            -DSKIA_LIBRARY_DIR="$SKIA/out/Release-x64"
       - name: Compiling
         shell: bash
         working-directory: aseprite
