@@ -49,24 +49,19 @@ jobs:
     needs: create-release
     permissions:
       contents: write
-    runs-on: ${{ matrix.os }}
-    strategy:
-        matrix:
-          os: [ windows-latest ]
-        fail-fast: false
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
       - name: Install Aseprite
         shell: bash
         run: |
           git clone --recurse-submodules -j8 https://github.com/aseprite/aseprite
       - name: Install Skia
         working-directory: aseprite
-        shell: bash
+        shell: pwsh
         run: |
-          choco install wget -y --no-progress
-          wget https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-Windows-Release-x64.zip
-          7z x Skia-Windows-Release-x64.zip -oskia
+          Invoke-WebRequest -Uri "https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-Windows-Release-x64.zip" -OutFile Skia.zip
+          Expand-Archive -Path Skia.zip -DestinationPath skia
+          Get-ChildItem skia
       - uses: aseprite/get-ninja@main
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Generating Makefiles
@@ -87,22 +82,16 @@ jobs:
         working-directory: aseprite
         run: |
           cd build && ninja
-      - name: Clean Up Build folder
-        working-directory: aseprite/build/bin
-        shell: bash
-        run: find . -mindepth 1 ! \( -name 'aseprite' -o -name 'aseprite.exe' -o -name 'data' -prune \) -exec rm -rf {} +
       - name: Make portable zip
         working-directory: aseprite/build/bin
-        shell: bash
-        run: echo '# This file is here so Aseprite behaves as a portable program' > aseprite.ini
-      - name: Create release
-        working-directory: aseprite/build/bin
-        shell: bash
-        run: 7z -tzip a Aseprite-${{ needs.create-release.outputs.release-tag }}-${{ runner.os }}.zip *
+        shell: pwsh
+        run: |
+          Set-Content -Path aseprite.ini -Value '# This file is here so Aseprite behaves as a portable program'
+          Compress-Archive -Path aseprite.exe, data, aseprite.ini -DestinationPath "Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip"
       - name: Upload release
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: aseprite/build/bin/Aseprite-${{ needs.create-release.outputs.release-tag }}-${{ runner.os }}.zip
-          asset_name: Aseprite-${{ needs.create-release.outputs.release-tag }}-${{ runner.os }}.zip
+          file: aseprite/build/bin/Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip
+          asset_name: Aseprite-${{ needs.create-release.outputs.release-tag }}-Windows.zip
           tag: ${{ needs.create-release.outputs.release-tag }}
