@@ -62,7 +62,9 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-Windows-Release-x64.zip" -OutFile Skia.zip
           Expand-Archive -Path Skia.zip -DestinationPath skia
           Get-ChildItem skia
-      - uses: aseprite/get-ninja@main
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Generating Makefiles
         shell: bash
