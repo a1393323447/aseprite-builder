@@ -95,7 +95,7 @@ jobs:
           export skia_arch=x64
 
           cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
             -DCMAKE_OSX_ARCHITECTURES=x86_64 \
             -DCMAKE_OSX_SYSROOT=macosx \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=10.9 \
