@@ -8,6 +8,21 @@ on:
       - 'BuildLog.md'
   workflow_dispatch:
     inputs:
+      windows:
+        description: Build Windows
+        type: boolean
+        required: false
+        default: true
+      linux:
+        description: Build Linux
+        type: boolean
+        required: false
+        default: true
+      macos:
+        description: Build macOS
+        type: boolean
+        required: false
+        default: true
       publish:
         description: Publish GitHub Release (disable for build-only validation)
         type: boolean
@@ -21,9 +36,35 @@ jobs:
     name: Fetch deps info
     runs-on: ubuntu-latest
     outputs:
+      runners: ${{ steps.platforms.outputs.runners }}
       download-link: ${{ steps.aseprite-link.outputs.download-link }}
       release-tag: ${{ steps.aseprite-link.outputs.release-tag }}
     steps:
+      - name: Select build platforms
+        id: platforms
+        shell: python
+        env:
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          import json
+          import os
+
+          platforms = {
+              "windows": "windows-latest",
+              # Ubuntu 26.04 static OpenSSL dependencies break bundled libarchive.
+              "linux": "ubuntu-24.04",
+              "macos": "macOS-latest",
+          }
+          selected = {}
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              selected = json.loads(os.environ["DISPATCH_INPUTS"])
+          runners = [label for key, label in platforms.items()
+                     if selected.get(key, True) is True]
+          if not runners:
+              raise SystemExit("Select at least one build platform.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("runners=" + json.dumps(runners), file=output)
+
       - name: Fetch Aseprite release link
         id: aseprite-link
         uses: a1393323447/fetch-release@main
@@ -61,9 +102,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
         matrix:
-          # Ubuntu 26.04's static OpenSSL dependencies break bundled libarchive.
-          # Keep the last working Linux baseline until that integration is fixed.
-          os: [ windows-latest, ubuntu-24.04, macOS-latest ]
+          os: ${{ fromJSON(needs.fetch-aseprite-info.outputs.runners) }}
         fail-fast: false
     steps:
       - name: Install Dependencies
