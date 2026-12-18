@@ -1,21 +1,37 @@
 # aseprite-builder
-Build Aseprite using Github action
 
-# What should you do?
-- fork this repo
-- **enable workflow `Build and release Aseprite` in `Actions -- Workflows`**
-- click `Action > Build and release Aseprite > run workflow` as the figure shows
-  ![trigger the workflow](https://github.com/user-attachments/assets/5174f407-4daf-4e28-996e-5efb4f8751cb)
-  
-- now you should see the building process via `Actions` and you can find the product in `Release`
+Build Aseprite with GitHub Actions.
 
-accroding to [Eula](https://github.com/aseprite/aseprite/blob/main/EULA.txt) :
+## Choose build platforms
+
+1. Fork this repository and enable **Build and release Aseprite** in the **Actions** tab of your fork.
+2. Open **Actions → Build and release Aseprite → Run workflow**.
+3. Select at least one platform. **Build Windows**, **Build Linux**, and **Build macOS** (Apple Silicon) are all checked by default.
+4. Choose where to save the ZIPs and click **Run workflow**.
+
+| Publish GitHub Release (`publish`) | Where to find the ZIPs |
+| --- | --- |
+| Checked (default) | **Releases**. Only the selected platforms upload assets. |
+| Unchecked | **Actions → workflow run → Artifacts**. The run skips release creation and uploads one artifact per successful build. |
+
+**Windows-only example:** Leave **Build Windows** checked, clear **Build Linux**
+and **Build macOS**, and clear **Publish GitHub Release** for a build-only run.
+If you clear all three platforms, the workflow stops before creating a release.
+
+For API dispatches, the platform inputs are `windows`, `linux`, and `macos`.
+Omitted platform inputs default to `true`. Pushes to `main` that change
+`BuildLog.md` still build and publish all three platforms. Intel Macs use the
+separate **Build and release Aseprite (macOS x86)** workflow.
+
+## Distribution
+
+See the [Aseprite EULA](https://github.com/aseprite/aseprite/blob/main/EULA.txt).
 
 > (b) Distribution.
-> 
+>
 > You may not distribute copies of the SOFTWARE PRODUCT to third parties. Evaluation versions available for download from the Licensor's websites may be freely distributed.
 
-we need to remove the product in `Releases` .
+Remove the build assets from **Releases** after downloading them.
 
 ## Linux build environment
 
@@ -43,10 +59,9 @@ Gatekeeper can still block a downloaded build. Users should decide whether they
 trust the source before running it. The CLI smoke tests do not test Finder/GUI
 launch or compatibility with every macOS version.
 
-For build-only validation, run the workflow with `publish=false`. The resulting
-ZIP is saved as an Actions artifact instead of being uploaded to a Release.
+## Regression tests
 
-Portable packaging and startup-check regression tests can be run with:
+Run the platform selection, packaging, and startup tests locally.
 
 ```sh
 python3 -m unittest discover -s tests
