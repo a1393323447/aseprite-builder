@@ -95,7 +95,18 @@ jobs:
             wget https://github.com/aseprite/skia/releases/download/m124-08a5439a6b/Skia-Linux-Release-x64.zip
             unzip Skia-Linux-Release-x64.zip -d skia
           fi
-      - uses: aseprite/get-ninja@main
+      - name: Install Ninja
+        shell: bash
+        run: |
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            choco install ninja -y --no-progress
+          elif [[ "${{ runner.os }}" == "macOS" ]]; then
+            brew install ninja
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y ninja-build
+          fi
+          ninja --version
       - uses: ilammy/msvc-dev-cmd@v1.13.0
         if: runner.os == 'Windows'
       - name: Generating Makefiles
