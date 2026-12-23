@@ -102,7 +102,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
         matrix:
-          os: ${{ fromJSON(needs.fetch-aseprite-info.outputs.runners) }}
+          os: [ windows-latest ]
         fail-fast: false
     steps:
       - name: Install Dependencies
