@@ -50,10 +50,7 @@ jobs:
           import os
 
           platforms = {
-              "windows": "windows-latest",
-              # Ubuntu 26.04 static OpenSSL dependencies break bundled libarchive.
-              "linux": "ubuntu-24.04",
-              "macos": "macOS-latest",
+              "windows": "windows-latest"
           }
           selected = {}
           if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
